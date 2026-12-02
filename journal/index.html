@@ -141,6 +141,15 @@
   .meals tr.total td { font-weight: 700; border-top: 2px solid var(--sand); }
   .meals small { color: var(--sage-lt); font-size: 12px; }
 
+  /* guides */
+  .tabs.many .tab { font-size: 12px; padding: 9px 2px; }
+  .guide { display: block; text-decoration: none; color: inherit; border-top: 1px solid var(--sand); padding: 14px 0; }
+  .guide:first-of-type { border-top: 0; padding-top: 0; }
+  .guide-title { font-weight: 700; font-size: 16px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .guide-title span { color: var(--sage); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .guide-desc { font-size: 14px; color: var(--olive); margin-top: 4px; }
+  .guide-date { font-size: 12px; color: var(--sage-lt); margin-top: 4px; }
+
   .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .shot { position: relative; aspect-ratio: 3 / 4; border: 1.5px dashed var(--tan); border-radius: 12px; background: var(--field); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; overflow: hidden; color: var(--sage); font-size: 13px; font-weight: 600; text-align: center; }
   .shot svg { width: 26px; height: 26px; }
@@ -213,6 +222,7 @@
     <button class="tab" role="tab" data-tab="checkin" aria-selected="true">Check-in</button>
     <button class="tab" role="tab" data-tab="overview" aria-selected="false">Overview</button>
     <button class="tab" role="tab" data-tab="macros" aria-selected="false" id="macrosTab" hidden>Macros</button>
+    <button class="tab" role="tab" data-tab="guides" aria-selected="false" id="guidesTab" hidden>Guides</button>
     <button class="tab" role="tab" data-tab="photos" aria-selected="false">Photos</button>
   </nav>
 
@@ -268,6 +278,12 @@
   <main id="macros" class="panel" hidden>
     <h1 class="page-title" id="macrosTitle">Your weekly macros</h1>
     <div id="weeks"></div>
+  </main>
+
+  <!-- ================= GUIDES (from the sheet's Guides tab) ================= -->
+  <main id="guides" class="panel" hidden>
+    <h1 class="page-title">Your guides</h1>
+    <div id="guideList"></div>
   </main>
 
   <!-- ================= PHOTOS ================= -->
@@ -436,7 +452,7 @@ var MOCK = (function () {
   var links = el ? [{ label: 'Weekly Client Check In Form', url: 'https://example.com/form' }] : [];
   if (el) name = 'Elliott Daily Journal (sample)';
   if (dn) name = 'Denise Daily Tracker (sample)';
-  function get(k) { return { journalName: name, targets: targets, fields: fields, entry: store[k] || {}, dateInSheet: true, hasMacros: (cj && !el) || hl, links: links }; }
+  function get(k) { return { journalName: name, targets: targets, fields: fields, entry: store[k] || {}, dateInSheet: true, hasMacros: (cj && !el) || hl, hasGuides: cj && !el && !dn && !hl, links: links }; }
   return {
     getJournal: get,
     saveCheckIn: function (k, v) { store[k] = v; return get(k); },
@@ -446,6 +462,12 @@ var MOCK = (function () {
       return { journalName: name, fields: fields, links: links, days: days, weekly: weekly };
     },
     getMacros: function () { return { journalName: name, weeks: macroWeeks }; },
+    getGuides: function () {
+      return { journalName: name, guides: [
+        { title: 'Carb Snack Guide', url: 'https://example.com/guide', description: 'Snacks with 30-40g of carbs from any grocery store, Costco, and Sprouts, with portions and macros', category: 'Nutrition', added: '2026-11-25' },
+        { title: 'Eating Out Cheat Sheet', url: 'https://example.com/guide2', description: 'What to order at common restaurants', category: 'Nutrition', added: '' },
+      ] };
+    },
     getPhotos: function () { return { recent: photoLog }; },
     savePhotos: function (k, p) {
       photoLog = [{ label: k }].concat(photoLog.filter(function (x) { return x.label !== k; }));
@@ -489,7 +511,7 @@ function showTab(t, force) {
   tab = t;
   document.querySelectorAll('.tab').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === t)); });
   document.querySelectorAll('.panel').forEach(function (p) { p.hidden = p.id !== t; });
-  var readOnly = t === 'overview' || t === 'macros';
+  var readOnly = t === 'overview' || t === 'macros' || t === 'guides';
   $('datebar').hidden = readOnly;
   $('savebar').hidden = readOnly;
   if (SAVE_LABEL[t]) $('save').textContent = SAVE_LABEL[t];
@@ -505,7 +527,7 @@ function load(key) {
   var panel = $(tab);
   panel.classList.add('loading');
   setStatus('Loading' + ELLIPSIS);
-  var p = tab === 'checkin' ? loadCheckin(key) : tab === 'overview' ? loadOverview() : tab === 'macros' ? loadMacros() : loadPhotos();
+  var p = tab === 'checkin' ? loadCheckin(key) : tab === 'overview' ? loadOverview() : tab === 'macros' ? loadMacros() : tab === 'guides' ? loadGuides() : loadPhotos();
   $('loadError').hidden = true;
   p.then(function () { dirty = false; setStatus(''); })
    .catch(function (e) {
@@ -557,6 +579,9 @@ function renderCheckin() {
   $('journalName').textContent = journal.journalName || '';
   $('notInSheet').hidden = journal.dateInSheet;
   $('macrosTab').hidden = !journal.hasMacros;
+  $('guidesTab').hidden = !journal.hasGuides;
+  var visibleTabs = document.querySelectorAll('.tab:not([hidden])').length;
+  document.querySelector('.tabs').classList.toggle('many', visibleTabs > 4);
 
   var main = fields.filter(function (f) { return !f.wearable; });
   var wear = fields.filter(function (f) { return f.wearable; });
@@ -787,6 +812,35 @@ function renderWeeks(weeks) {
         (i === cur && w.end ? '<span class="badge">This week</span>' : '') + '</div>' +
       '<div class="week-sub">' + esc(w.start && !w.end ? 'Starting ' + niceDate(w.start) : w.title) + (w.calories ? DOT + esc(w.calories) + ' cal' : '') + '</div>' +
       '</div></summary><div class="week-body"><h3>Daily targets</h3>' + stats + meals + '</div></details>';
+  }).join('');
+}
+
+/* =====================================================================
+   Guides
+   ===================================================================== */
+function loadGuides() {
+  return call('getGuides', []).then(function (g) {
+    $('journalName').textContent = g.journalName || '';
+    renderGuides(g.guides || []);
+  });
+}
+
+function renderGuides(list) {
+  if (!list.length) { $('guideList').innerHTML = '<p class="hint" style="text-align:center">Jess hasn\'t added any guides yet.</p>'; return; }
+  var groups = [], byCat = {};
+  list.forEach(function (g) {
+    var c = g.category || 'Guides';
+    if (!byCat[c]) { byCat[c] = []; groups.push(c); }
+    byCat[c].push(g);
+  });
+  $('guideList').innerHTML = groups.map(function (c) {
+    return '<section class="card"><h2>' + esc(c) + '</h2>' + byCat[c].map(function (g) {
+      return '<a class="guide" href="' + esc(g.url) + '" target="_blank" rel="noopener">' +
+        '<div class="guide-title">' + esc(g.title) + '<span>Open &rsaquo;</span></div>' +
+        (g.description ? '<div class="guide-desc">' + esc(g.description) + '</div>' : '') +
+        (g.added ? '<div class="guide-date">Added ' + esc(niceDate(g.added, { month: 'short', day: 'numeric' })) + '</div>' : '') +
+        '</a>';
+    }).join('') + '</section>';
   }).join('');
 }
 
