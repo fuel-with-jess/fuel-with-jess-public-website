@@ -9,6 +9,9 @@
  *   Overview  -> read-only review of the last 10 days + weekly averages
  *   Macros    -> read-only list of the weekly macro blocks on the "Macros"
  *                (or "Overview") tab. Only shown if the journal has them.
+ *   Guides    -> read-only list from a "Guides" tab (Title, URL, Description,
+ *                Category, Date Added, Show in App). Only shown if it has
+ *                guides ticked to show.
  *   Photos    -> writes to "Progress Pictures" (next empty Front/Back/Side
  *                block) + full-size copies in a Drive folder next to the sheet
  *
@@ -55,6 +58,7 @@ const ACTIONS = {
   saveCheckIn: function (a) { return saveCheckIn(a[0], a[1] || {}); },
   getOverview: function (a) { return getOverview(a[0]); },
   getMacros: function () { return getMacros(); },
+  getGuides: function () { return getGuides(); },
   getPhotos: function () { return getPhotos(); },
   savePhotos: function (a) { return savePhotos(a[0], a[1] || {}); },
 };
@@ -359,6 +363,66 @@ function weekFor_(weeks, k) {
     || dated.filter(function (w) { return w.start <= k; }).pop() || null;
 }
 
+/* =====================================================================
+   Guides: a "Guides" (or "Guide") tab with a header row containing at
+   least Title and URL. Optional columns: Description, Category, Date
+   Added, Show in App (checkbox). Only ticked rows show when that column
+   exists. A Title cell that is itself a link works as the URL too.
+   ===================================================================== */
+
+function guidesSheet_() {
+  const sheets = ss_().getSheets();
+  for (let i = 0; i < sheets.length; i++) if (/^guides?$/i.test(sheets[i].getName().trim())) return sheets[i];
+  return null;
+}
+
+function readGuides_() {
+  const sheet = guidesSheet_();
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const range = sheet.getRange(1, 1, sheet.getLastRow(), Math.min(Math.max(sheet.getLastColumn(), 1), 12));
+  const shown = range.getDisplayValues(), raw = range.getValues();
+  let rich = [];
+  try { rich = range.getRichTextValues(); } catch (e) { /* no links */ }
+  let h = -1;
+  for (let r = 0; r < Math.min(shown.length, 10); r++) {
+    const row = shown[r].map(function (v) { return String(v).trim().toLowerCase(); });
+    if (row.indexOf('title') >= 0 && row.some(function (v) { return /^(url|link)$/.test(v); })) { h = r; break; }
+  }
+  if (h < 0) return [];
+  const head = shown[h].map(function (v) { return String(v).trim().toLowerCase(); });
+  const col = function (re) { for (let c = 0; c < head.length; c++) if (re.test(head[c])) return c; return -1; };
+  const ct = col(/^title$/), cu = col(/^(url|link)$/), cd = col(/^desc/), cc = col(/^categ/), ca = col(/^date/), cs = col(/^show/);
+  const linkAt = function (r, c) {
+    if (c < 0) return '';
+    const v = String(shown[r][c]).trim();
+    if (/^https?:\/\//i.test(v)) return v;
+    const rt = rich[r] && rich[r][c];
+    const u = rt && rt.getLinkUrl();
+    return u && /^https?:\/\//i.test(u) ? u : '';
+  };
+  const out = [];
+  for (let r = h + 1; r < shown.length; r++) {
+    const title = String(shown[r][ct]).trim();
+    const url = linkAt(r, cu) || linkAt(r, ct);
+    if (!title || !url) continue;
+    if (cs >= 0) {
+      const sv = raw[r][cs];
+      if (!(sv === true || /^(true|yes|y|x|1)$/i.test(String(sv).trim()))) continue;
+    }
+    out.push({
+      title: title, url: url,
+      description: cd >= 0 ? String(shown[r][cd]).trim() : '',
+      category: cc >= 0 ? String(shown[r][cc]).trim() : '',
+      added: ca >= 0 && raw[r][ca] instanceof Date ? dayKey_(raw[r][ca]) : '',
+    });
+  }
+  return out;
+}
+
+function getGuides() {
+  return { journalName: ss_().getName(), guides: readGuides_() };
+}
+
 function getMacros() {
   return { journalName: ss_().getName(), weeks: readWeeks_() };
 }
@@ -484,6 +548,7 @@ function getJournal(dateKey) {
     journalName: ss_().getName(),
     targets: readTargets_(layout, dateKey, weeks),
     hasMacros: weeks.length > 0,
+    hasGuides: readGuides_().length > 0,
     links: layout.links,
     fields: addDropdowns_(layout, entries),
     entry: match ? match.values : null,
