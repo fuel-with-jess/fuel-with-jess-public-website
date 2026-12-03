@@ -349,7 +349,8 @@ var MOCK = (function () {
   var el = /layout=el/.test(location.search);
   var dn = /layout=dn/.test(location.search);
   var hl = /layout=hl/.test(location.search);
-  var cj = el || dn || /layout=cj/.test(location.search);
+  var ax = /layout=ax/.test(location.search);
+  var cj = el || dn || ax || /layout=cj/.test(location.search);
   function shift(k, n) { var d = fromKey(k); d.setDate(d.getDate() + n); return keyOf(d); }
   var t = keyOf(new Date());
   var fields = cj ? [
@@ -420,6 +421,19 @@ var MOCK = (function () {
     targets = [{ label: 'Daily', calories: '2405', carbs: '280g', fat: '65g', protein: '175g' }];
     sample.forEach(function (v, i) { if (v) { v.c7 = 5 + (i % 4); delete v.energy; } });
   }
+  if (ax) {
+    fields = fields.filter(function (f) { return f.key !== 'nutrition' && f.key !== 'steps'; }).map(function (f) {
+      if (f.key === 'exercise') return Object.assign({}, f, { multi: true, options: ['CrossFit', 'Long Walk/Cardio', 'Rest', 'Shift Serra', 'Farm / market Shift'] });
+      if (f.key === 'water') return Object.assign({}, f, { label: 'Water Intake' });
+      return f;
+    });
+    ['Calories', 'Carbs', 'Fat', 'Protein'].forEach(function (m, i) {
+      fields.splice(fields.length - 1, 0, { key: 'c' + (9 + i), role: '', label: m, hint: '', type: 'select', options: ['Crushed it!', 'Under', 'Over'] });
+    });
+    targets = [{ label: 'CrossFit Day / double shift', calories: '2105', carbs: '250g', fat: '65g', protein: '130g' },
+               { label: 'Non-CrossFit Day', calories: '1860', carbs: '200g', fat: '60g', protein: '130g' }];
+    sample.forEach(function (v, i) { if (v) { v.exercise = ['CrossFit, Shift Serra', 'Rest', 'Shift Serra', 'CrossFit'][i % 4]; v.c9 = 'Over'; v.c12 = 'Crushed it!'; } });
+  }
   var store = {};
   sample.forEach(function (v, i) { if (v) store[shift(t, i - 9)] = v; });
   var weekly = [
@@ -452,7 +466,8 @@ var MOCK = (function () {
   var links = el ? [{ label: 'Weekly Client Check In Form', url: 'https://example.com/form' }] : [];
   if (el) name = 'Elliott Daily Journal (sample)';
   if (dn) name = 'Denise Daily Tracker (sample)';
-  function get(k) { return { journalName: name, targets: targets, fields: fields, entry: store[k] || {}, dateInSheet: true, hasMacros: (cj && !el) || hl, hasGuides: cj && !el && !dn && !hl, links: links }; }
+  if (ax) name = 'Alex Daily Nutrition Journal (sample)';
+  function get(k) { return { journalName: name, targets: targets, fields: fields, entry: store[k] || {}, dateInSheet: true, hasMacros: (cj && !el && !ax) || hl, hasGuides: cj && !el && !dn && !hl, links: links }; }
   return {
     getJournal: get,
     saveCheckIn: function (k, v) { store[k] = v; return get(k); },
@@ -552,6 +567,16 @@ function fieldHtml(f, value) {
   var id = 'f_' + f.key, v = has(value) ? String(value) : '';
   var lab = '<label for="' + id + '">' + esc(f.label) + '</label>';
   var ph = esc(f.hint || (f.type === 'long' ? 'Energy, hunger, stress, wins' + ELLIPSIS : DASH));
+  if (f.type === 'select' && f.multi) {
+    // multi-select dropdown in the sheet: tap any number of choices
+    var picked = v ? v.split(/\s*,\s*/) : [];
+    var mopts = (f.options || []).slice();
+    picked.forEach(function (x) { if (mopts.indexOf(x) < 0) mopts.push(x); });
+    return '<div class="full"><label>' + esc(f.label) + ' <span class="hint">(tap all that apply)</span></label>' +
+      '<div class="chips multi" data-for="' + id + '" style="margin-bottom:0">' + mopts.map(function (o) {
+        return '<button type="button" class="chip" aria-pressed="' + (picked.indexOf(o) >= 0) + '" data-v="' + esc(o) + '">' + esc(o) + '</button>';
+      }).join('') + '</div><input type="hidden" id="' + id + '" data-k="' + f.key + '" value="' + esc(v) + '"></div>';
+  }
   if (f.type === 'select') {
     var opts = (f.options || []).slice();
     if (v && opts.indexOf(v) < 0) opts.push(v);
@@ -597,6 +622,15 @@ function renderCheckin() {
       markDirty();
       if (el.tagName === 'SELECT') el.classList.toggle('empty', !el.value);
       if (el.dataset.k === 'nutrition') renderTargets();
+    });
+  });
+  document.querySelectorAll('#checkin .chips.multi').forEach(function (box) {
+    box.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.chip'); if (!b) return;
+      b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+      var on = Array.prototype.slice.call(box.querySelectorAll('.chip[aria-pressed="true"]')).map(function (x) { return x.dataset.v; });
+      $(box.dataset.for).value = on.join(', ');
+      markDirty();
     });
   });
   renderTargets(); updateSaveEnabled();
@@ -701,8 +735,10 @@ function renderDays(fields, days) {
         '</span></div><div class="day-line">Nothing logged ' + DASH + ' tap to add</div></li>';
     }
     var tags = tagFields.filter(function (f) { return has(v[f.key]); }).map(function (f) {
+      if (f.multi) return String(v[f.key]).split(/\s*,\s*/).map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('');
       var suffix = f.role === 'water' && !/water/i.test(v[f.key]) ? ' water' : f.role === 'nutrition' && f.type === 'select' ? ' day' : '';
-      return '<span class="tag">' + esc(v[f.key]) + suffix + '</span>';
+      var prefix = f.role ? '' : f.label + ': '; // e.g. "Calories: Over" for columns without a known role
+      return '<span class="tag">' + esc(prefix + v[f.key]) + suffix + '</span>';
     }).join('');
     var line = [], wear = [];
     fields.forEach(function (f) {

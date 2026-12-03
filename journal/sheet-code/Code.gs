@@ -259,13 +259,23 @@ function addDropdowns_(layout, entries) {
     } catch (e) { /* no dropdown */ }
     if (!options) return;
     delete f.suggestions;
-    options = options.map(String).filter(function (v) { return v.trim() !== ''; });
+    options = options.map(function (v) { return String(v).trim(); }).filter(function (v) { return v !== ''; });
+    // A multi-select dropdown shows up as past answers like "CrossFit, Shift Serra"
+    // where every part is one of the choices.
+    const isCombo = function (v) {
+      const parts = v.split(/\s*,\s*/);
+      return parts.length > 1 && parts.every(function (x) { return options.indexOf(x) >= 0; });
+    };
+    let multi = false;
     entries.forEach(function (e) {
       const v = String(e.values[f.key] || '').trim();
-      if (v && options.indexOf(v) < 0) options.push(v);
+      if (!v || options.indexOf(v) >= 0) return;
+      if (isCombo(v)) { multi = true; return; }
+      options.push(v);
     });
     f.type = 'select';
     f.options = options;
+    if (multi) f.multi = true;
   });
   return layout.fields;
 }
@@ -489,7 +499,7 @@ function readTargets_(layout, dateKey, weeks) {
  */
 function readTargetTables_(sheet) {
   if (!sheet || sheet.getLastRow() < 1) return [];
-  const vals = sheet.getRange(1, 1, sheet.getLastRow(), Math.min(Math.max(sheet.getLastColumn(), 1), 12)).getDisplayValues();
+  const vals = sheet.getRange(1, 1, sheet.getLastRow(), Math.min(Math.max(sheet.getLastColumn(), 1), 26)).getDisplayValues();
   const tables = [];
   let lastDate = '';
   for (let r = 0; r < vals.length; r++) {
@@ -508,11 +518,13 @@ function readTargetTables_(sheet) {
     const rows = [];
     for (let k = r + 1; k < vals.length; k++) {
       const v = vals[k].map(function (x) { return String(x).trim(); });
+      // the row's label is the nearest filled cell to the left of the numbers
       let label = '';
-      for (let c = 0; c < Math.min(cc, ca, cf, cp); c++) if (v[c]) { label = v[c]; break; }
+      for (let c = Math.min(cc, ca, cf, cp) - 1; c >= 0; c--) if (v[c]) { label = v[c]; break; }
       if (!v[cc] && !v[ca] && !v[cf] && !v[cp]) break;
-      rows.push({ label: (label || 'Daily').replace(/\s+\d+x$/i, ''), calories: v[cc], carbs: v[ca], fat: v[cf], protein: v[cp] });
       r = k;
+      if (/^weekly/i.test(label)) continue; // e.g. "WEEKLY DAILY AVERAGE"
+      rows.push({ label: (label || 'Daily').replace(/\s+\d+x$/i, ''), calories: v[cc], carbs: v[ca], fat: v[cf], protein: v[cp] });
     }
     if (rows.length) tables.push({ date: lastDate, rows: rows });
   }
