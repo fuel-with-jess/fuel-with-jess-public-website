@@ -73,6 +73,7 @@
   .targets th:first-child, .targets td:first-child { text-align: left; }
   .targets td { padding: 8px 0; border-top: 1px solid var(--sand); text-align: right; font-variant-numeric: tabular-nums; }
   .targets td:first-child { font-weight: 600; }
+  .targets th + th, .targets td + td { padding-left: 10px; white-space: nowrap; }
   .targets tr.on td:first-child::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--sage); margin-right: 7px; vertical-align: 1px; }
   .targets.has-pick tr:not(.on) td { color: var(--sage-lt); }
 
@@ -140,6 +141,16 @@
   .meals th + th, .meals td + td { padding-left: 12px; white-space: nowrap; }
   .meals tr.total td { font-weight: 700; border-top: 2px solid var(--sand); }
   .meals small { color: var(--sage-lt); font-size: 12px; }
+
+  /* tap-to-select buttons (multi-select dropdowns) */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    border: 1.5px solid var(--tan); background: var(--field); color: var(--olive); border-radius: 999px;
+    padding: 9px 14px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .chip[aria-pressed="true"] { background: var(--sage); border-color: var(--sage); color: var(--cream); font-weight: 600; }
+  .chip[aria-pressed="true"]::before { content: '\2713\00a0'; }
 
   /* guides */
   .tabs.many .tab { font-size: 12px; padding: 9px 2px; }
